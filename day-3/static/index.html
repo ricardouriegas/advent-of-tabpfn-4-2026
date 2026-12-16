@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adaptive ED Triage Router — TabPFN-4 Thinking Mode</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --blue: #3b82f6;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --green: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.5;
+    }
+    header {
+      padding: 18px 28px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+      background: #0b1120;
+    }
+    header h1 { margin: 0; font-size: 1.25rem; }
+    .badge {
+      padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
+      background: #1e293b; border: 1px solid var(--border);
+    }
+    .badge.ready { border-color: var(--green); color: var(--green); }
+    .badge.init { border-color: var(--amber); color: var(--amber); }
+    .badge.err { border-color: var(--red); color: var(--red); }
+    main { max-width: 1200px; margin: 24px auto; padding: 0 20px; display: grid; gap: 20px; }
+    .grid-2 { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 20px; }
+    @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px;
+    }
+    .card h2 { margin-top: 0; font-size: 1.05rem; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    button {
+      background: #334155; color: var(--text); border: 1px solid #475569;
+      padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 0.85rem; font-weight: 500;
+    }
+    button:hover { background: #475569; }
+    button.primary { background: var(--blue); border-color: var(--blue); font-weight: 600; }
+    button.primary:hover { background: #2563eb; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .form-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    label { display: flex; flex-direction: column; font-size: 0.78rem; color: var(--muted); gap: 4px; }
+    input, select {
+      background: #0f172a; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 7px 9px; font-size: 0.88rem;
+    }
+    .full-span { grid-column: 1 / -1; }
+    .esi-pill {
+      display: inline-block; padding: 6px 14px; border-radius: 8px; font-weight: 700; font-size: 1.1rem;
+    }
+    .esi-1 { background: #7f1d1d; color: #fecaca; border: 1px solid var(--red); }
+    .esi-2 { background: #78350f; color: #fde68a; border: 1px solid var(--amber); }
+    .esi-3 { background: #1e3a8a; color: #bfdbfe; border: 1px solid var(--blue); }
+    .esi-4, .esi-5 { background: #14532d; color: #bbf7d0; border: 1px solid var(--green); }
+    .prob-bar-row { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; gap: 8px; margin: 5px 0; font-size: 0.82rem; }
+    .bar-bg { background: #0f172a; height: 10px; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--blue); }
+    .bar-fill.thk { background: var(--red); }
+    .reason-list { margin: 8px 0; padding-left: 18px; color: #fde68a; font-size: 0.86rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; margin-top: 12px; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .tag-esc { color: #fca5a5; font-weight: 600; }
+    .tag-fast { color: #86efac; }
+    .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+    .kpi { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+    .kpi .val { font-size: 1.15rem; font-weight: 700; }
+    .kpi .lbl { font-size: 0.75rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Adaptive ED Triage Router — TabPFN-4 Thinking Mode</h1>
+      <div style="font-size:0.82rem; color:var(--muted);">
+        Fast Stage 1 (Thinking OFF) for routine cases · Automatic Stage 2 escalation (Thinking ON) for high-stakes or uncertain patients
+      </div>
+    </div>
+    <span id="status-badge" class="badge init">Initializing TabPFN-4 models…</span>
+  </header>
+
+  <main>
+    <div class="grid-2">
+      <section class="card">
+        <h2>1. Patient Intake</h2>
+        <div class="presets" id="presets"></div>
+        <form id="triage-form" class="form-grid">
+          <label class="full-span">Chief Complaint (Free Text)
+            <input name="chief_complaint_raw" value="intermittent chest tightness radiating to left shoulder" />
+          </label>
+          <label>Age <input type="number" name="age" value="54" /></label>
+          <label>Sex
+            <select name="sex"><option value="F">F</option><option value="M">M</option></select>
+          </label>
+          <label>Arrival Mode
+            <select name="arrival_mode">
+              <option value="walk-in">walk-in</option>
+              <option value="ambulance">ambulance</option>
+              <option value="helicopter">helicopter</option>
+            </select>
+          </label>
+          <label>Mental Status
+            <select name="mental_status_triage">
+              <option value="alert">alert</option>
+              <option value="confused">confused</option>
+              <option value="drowsy">drowsy</option>
+              <option value="unresponsive">unresponsive</option>
+            </select>
+          </label>
+          <label>Systolic BP <input type="number" step="0.1" name="systolic_bp" value="126" /></label>
+          <label>Diastolic BP <input type="number" step="0.1" name="diastolic_bp" value="78" /></label>
+          <label>Heart Rate <input type="number" step="0.1" name="heart_rate" value="92" /></label>
+          <label>Resp. Rate <input type="number" step="0.1" name="respiratory_rate" value="19" /></label>
+          <label>SpO2 (%) <input type="number" step="0.1" name="spo2" value="96" /></label>
+          <label>Temp (°C) <input type="number" step="0.1" name="temperature_c" value="37.0" /></label>
+          <label>GCS Total <input type="number" name="gcs_total" value="15" /></label>
+          <label>Pain (0–10) <input type="number" name="pain_score" value="6" /></label>
+          <label>NEWS2 Score <input type="number" name="news2_score" value="2" /></label>
+          <div class="full-span" style="margin-top:8px;">
+            <button type="submit" id="submit-btn" class="primary" disabled>Run Adaptive Triage</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>2. Routing Decision &amp; Probabilities</h2>
+        <div id="result-area" style="color:var(--muted); font-size:0.9rem;">
+          Waiting for models to finish caching, then click <b>Run Adaptive Triage</b>.
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>3. Batch Queue Simulator (Held-Out Triagegeist Test Patients)</h2>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <label style="flex-direction:row; align-items:center; gap:8px;">
+          Queue Size:
+          <input type="number" id="batch-n" value="20" min="5" max="60" style="width:70px;" />
+        </label>
+        <button id="batch-btn" class="primary" disabled>Simulate ED Queue</button>
+      </div>
+      <div id="batch-area" style="margin-top:10px; color:var(--muted); font-size:0.9rem;">
+        Measures how many patients are served fast with Thinking OFF vs escalated to Thinking ON.
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const statusBadge = document.getElementById("status-badge");
+    const submitBtn = document.getElementById("submit-btn");
+    const batchBtn = document.getElementById("batch-btn");
+
+    async function pollStatus() {
+      try {
+        const res = await fetch("/api/status");
+        const data = await res.json();
+        if (data.status === "ready") {
+          statusBadge.textContent = `Ready (Std fit ${data.std_fit_s}s · Thk fit ${data.thk_fit_s}s)`;
+          statusBadge.className = "badge ready";
+          submitBtn.disabled = false;
+          batchBtn.disabled = false;
+          return;
+        } else if (data.status === "error") {
+          statusBadge.textContent = `Error: ${data.error}`;
+          statusBadge.className = "badge err";
+          return;
+        }
+      } catch (e) {}
+      setTimeout(pollStatus, 2000);
+    }
+
+    async function loadPresets() {
+      const res = await fetch("/api/presets");
+      const presets = await res.json();
+      const box = document.getElementById("presets");
+      presets.forEach(p => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = p.name;
+        btn.title = p.description;
+        btn.onclick = () => {
+          const form = document.getElementById("triage-form");
+          Object.entries(p.data).forEach(([k, v]) => {
+            if (form.elements[k]) form.elements[k].value = v;
+          });
+        };
+        box.appendChild(btn);
+      });
+    }
+
+    function renderProbs(probs, isThk) {
+      return Object.entries(probs).map(([esi, p]) => `
+        <div class="prob-bar-row">
+          <span>ESI-${esi}</span>
+          <div class="bar-bg"><div class="bar-fill ${isThk ? 'thk' : ''}" style="width:${(p*100).toFixed(1)}%"></div></div>
+          <span>${(p*100).toFixed(1)}%</span>
+        </div>
+      `).join("");
+    }
+
+    document.getElementById("triage-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const payload = {};
+      for (const [k, v] of fd.entries()) {
+        payload[k] = isNaN(v) || v === "" || ["sex","arrival_mode","mental_status_triage","chief_complaint_raw"].includes(k) ? v : Number(v);
+      }
+      const area = document.getElementById("result-area");
+      area.innerHTML = "Scoring patient…";
+      const res = await fetch("/api/triage", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
+      });
+      const r = await res.json();
+      if (r.error) { area.innerHTML = `<span style="color:var(--red)">${r.error}</span>`; return; }
+
+      area.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <span class="esi-pill esi-${r.final_esi}">Final Decision: ESI-${r.final_esi}</span>
+          <span class="badge ${r.escalated ? 'err' : 'ready'}">
+            ${r.escalated ? 'ESCALATED -> Thinking ON' : 'FAST PATH -> Thinking OFF'}
+          </span>
+        </div>
+        ${r.escalated ? `<ul class="reason-list">${r.reasons.map(x => `<li>${x}</li>`).join("")}</ul>` : '<div style="color:var(--green); font-size:0.86rem; margin-bottom:8px;">Routine & confident prediction; no Thinking compute needed.</div>'}
+        <div style="font-size:0.82rem; color:var(--muted); margin-bottom:10px;">
+          Derived Shock Index: <b>${r.computed_vitals.shock_index}</b> · MAP: <b>${r.computed_vitals.mean_arterial_pressure}</b>
+        </div>
+        <h3 style="font-size:0.9rem; margin:8px 0 4px;">Stage 1: Standard (Thinking OFF) — ESI-${r.stage1.esi} (${r.stage1.latency_ms} ms)</h3>
+        ${renderProbs(r.stage1.probs, false)}
+        ${r.stage2 ? `
+          <h3 style="font-size:0.9rem; margin:12px 0 4px; color:#fca5a5;">Stage 2: Thinking Mode (ON) — ESI-${r.stage2.esi} (${r.stage2.latency_ms} ms)</h3>
+          ${renderProbs(r.stage2.probs, true)}
+        ` : ''}
+      `;
+    };
+
+    batchBtn.onclick = async () => {
+      const n = document.getElementById("batch-n").value;
+      const area = document.getElementById("batch-area");
+      area.innerHTML = "Running adaptive queue simulation…";
+      const res = await fetch("/api/simulate_batch", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({n_patients: Number(n)})
+      });
+      const b = await res.json();
+      if (b.error) { area.innerHTML = `<span style="color:var(--red)">${b.error}</span>`; return; }
+      area.innerHTML = `
+        <div class="kpi-row">
+          <div class="kpi"><div class="val">${b.n_escalated} / ${b.n_patients} (${(b.escalation_rate*100).toFixed(0)}%)</div><div class="lbl">Escalated to Thinking ON</div></div>
+          <div class="kpi"><div class="val">${b.total_time_s}s</div><div class="lbl">Total Queue Latency (Std ${b.stage1_time_s}s + Thk ${b.stage2_time_s}s)</div></div>
+          <div class="kpi"><div class="val">${b.stage1_metrics.qwk} → ${b.adaptive_metrics.qwk}</div><div class="lbl">QWK (Stage 1 → Adaptive)</div></div>
+          <div class="kpi"><div class="val">${(b.stage1_metrics.under_triage*100).toFixed(1)}% → ${(b.adaptive_metrics.under_triage*100).toFixed(1)}%</div><div class="lbl">Under-Triage (Stage 1 → Adaptive)</div></div>
+        </div>
+        <table>
+          <thead><tr><th>#</th><th>Chief Complaint</th><th>NEWS2</th><th>SI</th><th>True</th><th>Stage 1</th><th>Final</th><th>Route</th></tr></thead>
+          <tbody>
+            ${b.patients.map(p => `
+              <tr>
+                <td>${p.idx}</td>
+                <td>${p.chief_complaint}</td>
+                <td>${p.news2}</td>
+                <td>${p.shock_index}</td>
+                <td>ESI-${p.true_esi}</td>
+                <td>ESI-${p.stage1_esi}</td>
+                <td><b>ESI-${p.final_esi}</b></td>
+                <td class="${p.escalated ? 'tag-esc' : 'tag-fast'}">${p.escalated ? 'Thinking ON' : 'Fast OFF'}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+    };
+
+    loadPresets();
+    pollStatus();
+  </script>
+</body>
+</html>
